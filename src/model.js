@@ -46,5 +46,26 @@
   return next;
  }
  function backupOwn(db,role){const p=pack(db,role);return {version:2,foods:db.foods.map(f=>({...pick(f,foodKeys),preferences:{[role]:f.preferences?.[role]},personalNotes:{[role]:f.personalNotes?.[role]}})),plans:[...p.shared.plans,...p.private.plans],logs:p.private.logs,shopping:p.shared.shopping,settings:{active:role,shareInsights:{[role]:false}}};}
- root.EetModel={pack,unpack,importOwn,backupOwn};
+ // Taste exclusions affect recommendations only, never manual planning or logging.
+ const ingredientCategory='Ingrediënt';
+ const norm=x=>String(x??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ function terms(s){return String(s??'').split(/[,;\n]+/).map(norm).filter(Boolean);}
+ function containsTerm(text,term){
+  const normalized=norm(text);if(!normalized||!term)return false;
+  const variants=[term,term+'s',term+'en'];
+  if(term.endsWith('s')&&term.length>3)variants.push(term.slice(0,-1));
+  return variants.some(t=>(' '+normalized+' ').includes(' '+t+' '));
+ }
+ function dislikedTerms(foods,people){return [...new Set(list(foods).filter(f=>f.cat===ingredientCategory&&people.some(p=>f.preferences?.[p]==='Niet mijn smaak')).flatMap(f=>[norm(f.name),...terms(f.ingredients)]).filter(Boolean))];}
+ function matchesDislike(text,foods,people){return dislikedTerms(foods,people).some(term=>containsTerm(text,term));}
+ function canSuggest(food,foods,people){return food.cat!==ingredientCategory&&!people.some(p=>food.preferences?.[p]==='Niet mijn smaak')&&!matchesDislike([food.name,food.ingredients].join(' '),foods,people);}
+ function saveDislikes(foods, names, role, makeId){
+  for(const name of String(names??'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean)){
+   let f=foods.find(f=>f.cat===ingredientCategory&&norm(f.name)===norm(name));
+   if(!norm(name))continue;
+   if(!f){f={id:makeId(),name,cat:ingredientCategory,taste:'Neutraal',energy:'Direct klaar',icon:'🥕',ingredients:'',variation:'',preferences:{},personalNotes:{},example:false};foods.push(f);}
+   f.preferences={...f.preferences,[role]:'Niet mijn smaak'};
+  }
+ }
+ root.EetModel={pack,unpack,importOwn,backupOwn,ingredientCategory,canSuggest,matchesDislike,saveDislikes};
 })(globalThis);

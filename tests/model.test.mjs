@@ -8,3 +8,18 @@ test('unpack shows only projected partner log fields and cannot regenerate priva
 test('import only own records; shared data merged, not overwritten, no unrequested consent',()=>{let d=unpack({role:'Irma',private:{},shared:{foods:[],plans:[],shopping:[]}});let next=importOwn(d,fixture,'Irma');assert.deepEqual(next.logs.map(x=>x.id),['mine']);assert(!next.logs[0].shared);assert.equal(next.settings.shareInsights.Irma,false);assert.equal(next.foods[0].preferences.Tijmen,undefined);assert.equal(next.foods[0].personalNotes.Tijmen,undefined);assert.equal(next.plans.length,2);let twice=importOwn(next,fixture,'Irma');assert.equal(twice.plans.length,2);assert.equal(twice.logs.length,1);});
 test('backup does not include partner private or opted-in partner registration',()=>{let b=backupOwn(fixture,'Irma');assert(!JSON.stringify(b).includes('Tijmen geheim'));assert(!JSON.stringify(b).includes('Zijn geheim'));assert(!JSON.stringify(b).includes('Tijmens ontbijt'));assert.equal(b.logs[0].owner,'Irma');assert.equal(b.settings.shareInsights.Irma,false);});
 test('partner can separately import a taste for an existing shared dish',()=>{let p=pack(fixture,'Irma');let d=unpack({role:'Tijmen',private:{},shared:p.shared,partner:{preferences:{pasta:'Favoriet'}}});let next=importOwn(d,fixture,'Tijmen');assert.equal(next.foods.length,1);assert.equal(next.foods[0].preferences.Irma,'Favoriet');assert.equal(next.foods[0].preferences.Tijmen,'Niet mijn smaak');assert.equal(next.foods[0].personalNotes.Tijmen,'Tijmen geheim');assert(!next.logs.some(l=>l.owner==='Irma'));});
+
+const {canSuggest,matchesDislike,saveDislikes}=globalThis.EetModel;
+test('personal and shared suggestions respect separately recorded ingredient and dish tastes',()=>{
+ let foods=[{id:'p',name:'Pasta met champignons',ingredients:'pasta, champignons',cat:'Avondeten',preferences:{Irma:'Favoriet'}},{id:'r',name:'Rijst',ingredients:'rijst, paprika',cat:'Avondeten',preferences:{Tijmen:'Niet mijn smaak'}},{id:'s',name:'Soep',ingredients:'tomaten, ui',cat:'Avondeten'},{id:'b',name:'Brood',ingredients:'brood',cat:'Lunch'}];
+ let n=0;saveDislikes(foods,'Champignon, vis','Tijmen',()=>`i${++n}`);saveDislikes(foods,'UI','Irma',()=>`i${++n}`);saveDislikes(foods,'  CHAMPIGNON ','Irma',()=>`i${++n}`);
+ assert.equal(foods.length,7);assert.equal(foods.find(f=>f.name==='Champignon').preferences.Tijmen,'Niet mijn smaak');assert.equal(foods.find(f=>f.name==='Champignon').preferences.Irma,'Niet mijn smaak');
+ assert(!canSuggest(foods[0],foods,['Irma','Tijmen']));assert(canSuggest(foods[1],foods,['Irma']));assert(!canSuggest(foods[1],foods,['Irma','Tijmen']));assert(!canSuggest(foods[2],foods,['Irma']));assert(canSuggest(foods[2],foods,['Tijmen']));assert(canSuggest(foods[3],foods,['Irma','Tijmen']));assert(!canSuggest(foods[4],foods,['Irma']));
+ assert(!matchesDislike('uitjes en fruit',foods,['Irma']));assert(matchesDislike('ook champignons',foods,['Tijmen']));
+ // Adding aliases makes different spellings or compound words recognizable.
+ const champ=foods.find(f=>f.name==='Champignon');champ.ingredients='paddenstoelen, champignonsaus';assert(matchesDislike('met champignonsaus',foods,['Tijmen']));
+ // Existing storage and partner projection preserve preferences for the new ingredient category.
+ const d={...fixture,foods};const p=pack(d,'Irma');const u=unpack({role:'Irma',...p,partner:{preferences:{[champ.id]:'Niet mijn smaak'}}});assert(!canSuggest(u.foods[0],u.foods,['Irma','Tijmen']));assert.equal(u.foods.find(f=>f.id===champ.id).preferences.Tijmen,'Niet mijn smaak');
+ // No plan or registration is removed by a preference.
+ assert.equal(p.private.logs.length,1);assert.equal(p.shared.plans.length,1);
+});

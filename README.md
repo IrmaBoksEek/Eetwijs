@@ -3,6 +3,7 @@
 Een Nederlandse eetplanner voor Irma en Tijmen. Deze versie gebruikt echte accounts met Supabase Auth en PostgreSQL in plaats van de lokale profielwissel. GitHub bewaart en publiceert alleen de broncode, niet de eetgegevens.
 
 ## Wat je krijgt
+- Aparte smaaklijsten in de eetbibliotheek: voeg ingrediënten toe bij Niet mijn smaak, of markeer een gerecht met dezelfde knop. Persoonlijke suggesties filteren de eigen voorkeur, gezamenlijke suggesties beide. Herkenning gebruikt de naam, ingevulde ingrediënten en eventuele alternatieve namen; handmatig plannen en registreren blijven mogelijk.
 - Registratie met eigen e-mailadres/wachtwoord, inloggen, uitloggen, wachtwoordherstel.
 - Eenmalige uitnodigingscode (48 uur) om het tweede account te koppelen; ieder ziet zijn eigen profiel.
 - Gedeelde eetbibliotheek, persoonlijke smaakvoorkeuren, gezamenlijk avondeten met varianten en een gedeelde boodschappenlijst.
@@ -25,7 +26,7 @@ Het Eetwijs-project is al ingericht; de migratie is toegepast. Herhaal deze eers
    - `SUPABASE_URL`: https://<project-ref>.supabase.co
    - `SUPABASE_PUBLISHABLE_KEY`: de publishable key (of oude anon key). Beide waarden mogen naar de browser. Gebruik geen service-role key of andere geheimen.
 3. Onder **Settings > Pages > Build and deployment > Source** kies **GitHub Actions**. GitHub Pages voor een privé-repository vereist een geschikt betaald GitHub-abonnement. Maak de repository niet openbaar zonder bewuste keuze. Ook bij een openbare inlogpagina blijven de appgegevens achter Supabase Auth; plaats geen persoonlijke input in de repository.
-4. Ga naar **Actions > Eetwijs checks and Pages > Run workflow** op de default branch. De testjob draait bij pushes; de publicatie draait uitsluitend bij een handmatige workflow-run op de default branch. Onder Settings > Pages verschijnt na deployment de URL.
+4. Ga naar **Actions > Eetwijs checks and Pages > Run workflow** op de default branch. De testjob draait bij pushes; na geslaagde tests wordt op de default branch ook automatisch gepubliceerd. Een handmatige workflow-run blijft mogelijk. Onder Settings > Pages verschijnt na deployment de URL.
 5. Voeg in Supabase bij **Authentication > URL Configuration** de precieze GitHub Pages-URL toe als **Site URL** en toegestane redirect URL, inclusief het basispad. Dit is essentieel voor e-mailbevestiging en wachtwoordherstel.
 
 ## Eerste gebruik
@@ -47,7 +48,7 @@ Automatische tests:
 - `tests/database.test.mjs`: voert de echte Postgres-migratie uit in PGlite met nagebootste Supabase auth.uid() en rollen. Test leden en buitenstaander, verbod op anonieme RPC en directe tabeltoegang, éénmalige uitnodiging, private projecties, toestemming intrekken en revisieconflict.
 - `tests/model.test.mjs`: gegevensscheiding, gedeelde projecties, back-up en import, behoud van ieders voorkeuren.
 
-De SQL is lokaal uitgevoerd en de GitHub Pages-build is lokaal met fictieve configuratie gebouwd. Dit is nog **niet** getest tegen jullie echte Supabase-project of in GitHub Actions. Auth-mail, daadwerkelijke Data API en deployment moeten na aansluiting worden getest. Geen echte data of accountwachtwoorden zijn meegeleverd.
+De SQL is lokaal getest en toegepast op het Eetwijs-project; de GitHub Actions-build en eerste deployment zijn geslaagd. Auth-mail en gebruik met beide echte accounts moeten nog in de praktijk worden getest. Geen echte data of accountwachtwoorden zijn meegeleverd.
 
 ## Veiligheidsmodel
 Geen profielwissel in de cloudversie. De database identificeert de gebruiker aan de hand van auth.uid(), niet de door de browser opgegeven naam. De database bevat een eigen niet-openbaar schema met RLS en zonder directe tabeltoegang; uitsluitend expliciet geautoriseerde RPC-functies kunnen gegevens lezen en schrijven. Uitnodigingen zijn eenmalig. De SQL projecteert alleen individueel gekozen velden van een andere gebruiker. Persoonlijke notities gaan niet mee in de gedeelde bibliotheek of projecties. Gelijktijdige updates worden transactioneel beschermd met een gezamenlijke revisie. De browser toont hooguit de eigen private en toegestane gedeelde gegevens; het auth-token wordt door de SDK beheerd. Log uit op een gedeeld apparaat. De eerste versie gebruikt per lid en huishouding JSON-documenten (max. 3 MB per document) voor eenvoudig beheer; bij grotere datasets kan later een genormaliseerde migratie volgen.
