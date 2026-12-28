@@ -23,3 +23,18 @@ test('personal and shared suggestions respect separately recorded ingredient and
  // No plan or registration is removed by a preference.
  assert.equal(p.private.logs.length,1);assert.equal(p.shared.plans.length,1);
 });
+
+test('specific examples replace ambiguous suggestions without losing historical data',()=>{
+ const old={id:'drink-original',name:'Water of thee',cat:'Drinken',example:true,ingredients:'thee',preferences:{Irma:'Niet mijn smaak',Tijmen:'Favoriet'},personalNotes:{Irma:'oud'}}, stored={...fixture,foods:[old,{id:'water-existing',name:'Water',cat:'Drinken',ingredients:'water',preferences:{Irma:'Lekker'}}],plans:[{id:'p',name:old.name,foodId:old.id,owner:'Irma',scope:'private'}]};
+ const d=unpack({role:'Irma',...pack(stored,'Irma'),partner:{preferences:{[old.id]:'Favoriet'}}});
+ const archived=d.foods.find(f=>f.id===old.id);assert.equal(archived.replacedExample,true);assert.equal(archived.personalNotes.Irma,'oud');assert.equal(archived.preferences.Tijmen,'Favoriet');assert.equal(d.plans[0].foodId,old.id);assert(!canSuggest(archived,d.foods,['Irma']));
+ assert.equal(d.foods.filter(f=>f.name==='Water').length,1);const tea=d.foods.find(f=>f.name==='Thee'),ice=d.foods.find(f=>f.name==='IJsthee');assert.equal(tea.preferences.Irma,'Nog niet beoordeeld');assert.equal(ice.preferences.Tijmen,'Nog niet beoordeeld');tea.preferences.Irma='Niet mijn smaak';assert(!canSuggest(tea,d.foods,['Irma']));assert(canSuggest(ice,d.foods,['Irma']));assert(canSuggest(d.foods.find(f=>f.name==='Water'),d.foods,['Irma']));
+ const again=unpack({role:'Irma',...pack(d,'Irma'),partner:{preferences:{[old.id]:'Favoriet'}}});assert.deepEqual(again.foods.map(f=>f.id),d.foods.map(f=>f.id));
+});
+test('recipes create reusable individually rateable ingredients and respect both ratings',()=>{
+ const {recipeFields,ensureIngredients,ingredientRecord,components}=globalThis.EetModel;
+ const fields=recipeFields('Pasta','gehakt, tomatensaus, ui, wortel, courgette, Ui, Pasta');assert.equal(fields.name,'Pasta met: gehakt, tomatensaus, ui, wortel, courgette');assert.equal(components(fields).length,6);
+ const recipe={id:'r',cat:'Avondeten',...fields};const other={id:'r2',cat:'Avondeten',...recipeFields('Rijst','courgette, wortel')};const foods=ensureIngredients([recipe,other]);assert.equal(foods.filter(f=>f.name==='courgette').length,1);const courgette=ingredientRecord(foods,'courgette');courgette.preferences={Irma:'Lekker',Tijmen:'Niet mijn smaak'};
+ assert(canSuggest(recipe,foods,['Irma']));assert(!canSuggest(recipe,foods,['Irma','Tijmen']));assert(!canSuggest(other,foods,['Tijmen']));assert.equal(ensureIngredients(foods).length,foods.length);
+ const d=unpack({role:'Irma',...pack({...fixture,foods},'Irma'),partner:{preferences:{[courgette.id]:'Niet mijn smaak'}}});assert.equal(ingredientRecord(d.foods,'Courgette').preferences.Tijmen,'Niet mijn smaak');assert.equal(d.foods.find(f=>f.id==='r').recipeBase,'Pasta');assert(!canSuggest(d.foods.find(f=>f.id==='r'),d.foods,['Irma','Tijmen']));
+});

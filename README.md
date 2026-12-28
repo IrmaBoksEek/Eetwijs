@@ -3,6 +3,7 @@
 Een Nederlandse eetplanner voor Irma en Tijmen. Deze versie gebruikt echte accounts met Supabase Auth en PostgreSQL in plaats van de lokale profielwissel. GitHub bewaart en publiceert alleen de broncode, niet de eetgegevens.
 
 ## Wat je krijgt
+- Concrete producten en recepten met een basis plus afzonderlijke ingrediënten. Elk ingrediënt heeft eigen smaakvoorkeuren; de keuzehulp houdt rekening met de ingrediënten van de combinatie. Historische algemene voorbeelden blijven bewaard onder Oude voorbeelden, maar worden niet voorgesteld.
 - Aparte smaaklijsten in de eetbibliotheek: voeg ingrediënten toe bij Niet mijn smaak, of markeer een gerecht met dezelfde knop. Persoonlijke suggesties filteren de eigen voorkeur, gezamenlijke suggesties beide. Herkenning gebruikt de naam, ingevulde ingrediënten en eventuele alternatieve namen; handmatig plannen en registreren blijven mogelijk.
 - Registratie met eigen e-mailadres/wachtwoord, inloggen, uitloggen, wachtwoordherstel.
 - Eenmalige uitnodigingscode (48 uur) om het tweede account te koppelen; ieder ziet zijn eigen profiel.
