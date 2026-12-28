@@ -50,40 +50,54 @@
  // Taste exclusions affect recommendations only, never manual planning or logging.
  const ingredientCategory='Ingrediënt';
  const norm=x=>String(x??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ // Explicit Dutch food word variants; don't stem compounds or merge distinct products.
+ const singularGroups={tomaat:['tomaten'],aardappel:['aardappels','aardappelen'],ui:['uien'],ei:['eieren'],wortel:['wortels','wortelen'],courgette:['courgettes'],champignon:['champignons'],aardbei:['aardbeien'],appel:['appels','appelen'],paprika:['paprikas',"paprika's"],banaan:['bananen'],komkommer:['komkommers'],druif:['druiven'],peer:['peren'],sperzieboon:['sperziebonen'],boon:['bonen'],linze:['linzen'],noot:['noten'],walnoot:['walnoten'],amandel:['amandelen'],cashewnoot:['cashewnoten'],pinda:["pinda's",'pindas'],erwt:['erwten'],citroen:['citroenen'],sinaasappel:['sinaasappels','sinaasappelen'],avocado:["avocado's",'avocados'],aubergine:['aubergines'],radijs:['radijzen'],biet:['bieten'],prei:['preien'],spruit:['spruiten'],pruim:['pruimen'],perzik:['perziken'],framboos:['frambozen'],'blauwe bes':['blauwe bessen'],kers:['kersen'],mango:["mango's",'mangos'],kiwi:["kiwi's",'kiwis'],olijf:['olijven'],paddenstoel:['paddenstoelen'],vis:['vissen'],kip:['kippen'],gehaktbal:['gehaktballen'],boterham:['boterhammen'],cracker:['crackers'],biscuitje:['biscuitjes'],koekje:['koekjes']};
+ const wordKeys=new Map(Object.entries(singularGroups).flatMap(([one,many])=>[one,...many].map(word=>[norm(word),one])));
+ const ingredientKey=x=>wordKeys.get(norm(x))||norm(x);
+ const ingredientName=x=>wordKeys.get(norm(x))||String(x??'').trim();
  function terms(s){return String(s??'').split(/[,;\n]+/).map(norm).filter(Boolean);}
  function containsTerm(text,term){
   const normalized=norm(text);if(!normalized||!term)return false;
-  const variants=[term,term+'s',term+'en'];
+  const key=ingredientKey(term), variants=[term,key,...(singularGroups[key]||[]).map(norm),term+'s',term+'en'];
   if(term.endsWith('s')&&term.length>3)variants.push(term.slice(0,-1));
   return variants.some(t=>(' '+normalized+' ').includes(' '+t+' '));
  }
  function components(food){
   if(food.cat===ingredientCategory||food.replacedExample)return [];
-  const seen=new Set();return String(food.ingredients??'').split(/[,;\n]+/).map(x=>x.trim()).filter(x=>{const key=norm(x);if(!key||seen.has(key))return false;seen.add(key);return true;});
+  const seen=new Set();return String(food.ingredients??'').split(/[,;\n]+/).map(x=>x.trim()).filter(x=>{const key=ingredientKey(x);if(!key||seen.has(key))return false;seen.add(key);return true;}).map(ingredientName);
  }
- function standalone(food){const c=components(food);return !food.replacedExample&&food.cat!==ingredientCategory&&(c.length===0||c.length===1&&norm(c[0])===norm(food.name));}
+ function standalone(food){const c=components(food);return !food.replacedExample&&food.cat!==ingredientCategory&&(c.length===0||c.length===1&&ingredientKey(c[0])===ingredientKey(food.name));}
+ function isIngredientIdentity(f){return !!f?.id&&!f.replacedExample&&(f.cat===ingredientCategory||standalone(f));}
+ function ingredientGroup(foods,f){return isIngredientIdentity(f)?list(foods).filter(x=>isIngredientIdentity(x)&&ingredientKey(x.name)===ingredientKey(f.name)):[f];}
  function ingredientRecord(foods,name){
-  const key=norm(name);return list(foods).find(f=>f.cat===ingredientCategory&&(norm(f.name)===key||terms(f.ingredients).includes(key)))||list(foods).find(f=>standalone(f)&&norm(f.name)===key);
+  const key=ingredientKey(name), all=list(foods);
+  const exact=all.filter(f=>f.cat===ingredientCategory&&ingredientKey(f.name)===key);
+  return exact.find(f=>norm(f.name)===key)||exact[0]||all.find(f=>f.cat===ingredientCategory&&terms(f.ingredients).some(t=>ingredientKey(t)===key))||all.find(f=>standalone(f)&&ingredientKey(f.name)===key);
  }
+ function duplicateIngredient(foods,f){const selected=ingredientRecord(foods,f.name);return f.cat===ingredientCategory&&selected?.cat===ingredientCategory&&selected.id!==f.id&&ingredientKey(selected.name)===ingredientKey(f.name);}
+ function tasteValues(foods,f,role){return [...new Set(ingredientGroup(foods,f).map(x=>x?.preferences?.[role]).filter(x=>x&&x!=='Nog niet beoordeeld'))];}
+ function tasteConflict(foods,f,role){return tasteValues(foods,f,role).length>1;}
+ function tastePreference(foods,f,role){const values=tasteValues(foods,f,role);if(values.includes('Niet mijn smaak'))return 'Niet mijn smaak';if(values.length>1)return 'Nog niet beoordeeld';return values[0]||'Nog niet beoordeeld';}
+ function setTaste(foods,f,role,value){for(const x of ingredientGroup(foods,f)){if(x)x.preferences={...x.preferences,[role]:value};}}
  function ensureIngredients(foods){
   const result=[...foods];
   for(const f of foods){
    for(const name of components(f)){
     if(ingredientRecord(result,name))continue;
-    let id='ingredient-'+encodeURIComponent(norm(name));let i=0;while(result.some(x=>x.id===id))id='ingredient-'+encodeURIComponent(norm(name))+'-'+(++i);
-    result.push({id,name,cat:ingredientCategory,taste:'Neutraal',energy:'Direct klaar',icon:'🥕',ingredients:'',variation:'',preferences:{},personalNotes:{},example:false});
+    const key=ingredientKey(name);let id='ingredient-'+encodeURIComponent(key);let i=0;while(result.some(x=>x.id===id))id='ingredient-'+encodeURIComponent(key)+'-'+(++i);
+    result.push({id,name:ingredientName(name),cat:ingredientCategory,taste:'Neutraal',energy:'Direct klaar',icon:'🥕',ingredients:'',variation:'',preferences:{},personalNotes:{},example:false});
    }
   }return result;
  }
- function dislikedTerms(foods,people){return [...new Set(list(foods).filter(f=>!f.replacedExample&&(f.cat===ingredientCategory||standalone(f))&&people.some(p=>f.preferences?.[p]==='Niet mijn smaak')).flatMap(f=>[norm(f.name),...(f.cat===ingredientCategory?terms(f.ingredients):[])]).filter(Boolean))];}
+ function dislikedTerms(foods,people){return [...new Set(list(foods).filter(f=>!f.replacedExample&&(f.cat===ingredientCategory||standalone(f))&&people.some(p=>tastePreference(foods,f,p)==='Niet mijn smaak')).flatMap(f=>[norm(f.name),...(f.cat===ingredientCategory?terms(f.ingredients):[])]).filter(Boolean))];}
  function matchesDislike(text,foods,people){return dislikedTerms(foods,people).some(term=>containsTerm(text,term));}
- function canSuggest(food,foods,people){return !food.replacedExample&&food.cat!==ingredientCategory&&!people.some(p=>food.preferences?.[p]==='Niet mijn smaak')&&!matchesDislike([food.name,food.ingredients].join(' '),foods,people);}
+ function canSuggest(food,foods,people){return !food.replacedExample&&food.cat!==ingredientCategory&&!people.some(p=>tastePreference(foods,food,p)==='Niet mijn smaak'||components(food).some(name=>{const f=ingredientRecord(foods,name);return f&&tastePreference(foods,f,p)==='Niet mijn smaak';}))&&!matchesDislike([food.name,food.ingredients].join(' '),foods,people);}
  function saveDislikes(foods, names, role, makeId){
   for(const name of String(names??'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean)){
    let f=ingredientRecord(foods,name);
-   if(!norm(name))continue;
-   if(!f){f={id:makeId(),name,cat:ingredientCategory,taste:'Neutraal',energy:'Direct klaar',icon:'🥕',ingredients:'',variation:'',preferences:{},personalNotes:{},example:false};foods.push(f);}
-   f.preferences={...f.preferences,[role]:'Niet mijn smaak'};
+   if(!ingredientKey(name))continue;
+   if(!f){f={id:makeId(),name:ingredientName(name),cat:ingredientCategory,taste:'Neutraal',energy:'Direct klaar',icon:'🥕',ingredients:'',variation:'',preferences:{},personalNotes:{},example:false};foods.push(f);}
+   setTaste(foods,f,role,'Niet mijn smaak');
   }
  }
  // Each example has one concrete identity; no automatic transfer of old ambiguous tastes.
@@ -106,7 +120,7 @@
    ['Melkchocolade','Tussendoortje','Zoet','Direct klaar','🍫','','melkchocolade'],
    ['Pure chocolade','Tussendoortje','Zoet','Direct klaar','🍫','','pure chocolade']]
  };
- function recipeFields(base,raw){const b=String(base??'').trim();const extra=components({ingredients:raw}).filter(n=>norm(n)!==norm(b));if(!b||!norm(b)||!extra.length)return null;return {recipeBase:b,name:b+' met: '+extra.join(', '),ingredients:[b,...extra].join(', ')};}
+ function recipeFields(base,raw){const b=String(base??'').trim();const extra=components({ingredients:raw}).filter(n=>ingredientKey(n)!==ingredientKey(b));if(!b||!norm(b)||!extra.length)return null;return {recipeBase:b,name:b+' met: '+extra.join(', '),ingredients:[b,...extra].join(', ')};}
  function concreteExampleRows(row){return exampleReplacements[row[0]]||[row];}
  function upgradeExamples(foods){
   const result=[...foods];
@@ -125,5 +139,5 @@
   }
   return result;
  }
- root.EetModel={pack,unpack,importOwn,backupOwn,ingredientCategory,canSuggest,matchesDislike,saveDislikes,concreteExampleRows,upgradeExamples,components,ingredientRecord,ensureIngredients,recipeFields};
+ root.EetModel={pack,unpack,importOwn,backupOwn,ingredientCategory,canSuggest,matchesDislike,saveDislikes,concreteExampleRows,upgradeExamples,components,ingredientRecord,ensureIngredients,recipeFields,ingredientKey,ingredientName,duplicateIngredient,tastePreference,setTaste,tasteConflict};
 })(globalThis);

@@ -13,11 +13,11 @@ const {canSuggest,matchesDislike,saveDislikes}=globalThis.EetModel;
 test('personal and shared suggestions respect separately recorded ingredient and dish tastes',()=>{
  let foods=[{id:'p',name:'Pasta met champignons',ingredients:'pasta, champignons',cat:'Avondeten',preferences:{Irma:'Favoriet'}},{id:'r',name:'Rijst',ingredients:'rijst, paprika',cat:'Avondeten',preferences:{Tijmen:'Niet mijn smaak'}},{id:'s',name:'Soep',ingredients:'tomaten, ui',cat:'Avondeten'},{id:'b',name:'Brood',ingredients:'brood',cat:'Lunch'}];
  let n=0;saveDislikes(foods,'Champignon, vis','Tijmen',()=>`i${++n}`);saveDislikes(foods,'UI','Irma',()=>`i${++n}`);saveDislikes(foods,'  CHAMPIGNON ','Irma',()=>`i${++n}`);
- assert.equal(foods.length,7);assert.equal(foods.find(f=>f.name==='Champignon').preferences.Tijmen,'Niet mijn smaak');assert.equal(foods.find(f=>f.name==='Champignon').preferences.Irma,'Niet mijn smaak');
+ assert.equal(foods.length,7);assert.equal(foods.find(f=>f.name==='champignon').preferences.Tijmen,'Niet mijn smaak');assert.equal(foods.find(f=>f.name==='champignon').preferences.Irma,'Niet mijn smaak');
  assert(!canSuggest(foods[0],foods,['Irma','Tijmen']));assert(canSuggest(foods[1],foods,['Irma']));assert(!canSuggest(foods[1],foods,['Irma','Tijmen']));assert(!canSuggest(foods[2],foods,['Irma']));assert(canSuggest(foods[2],foods,['Tijmen']));assert(canSuggest(foods[3],foods,['Irma','Tijmen']));assert(!canSuggest(foods[4],foods,['Irma']));
  assert(!matchesDislike('uitjes en fruit',foods,['Irma']));assert(matchesDislike('ook champignons',foods,['Tijmen']));
  // Adding aliases makes different spellings or compound words recognizable.
- const champ=foods.find(f=>f.name==='Champignon');champ.ingredients='paddenstoelen, champignonsaus';assert(matchesDislike('met champignonsaus',foods,['Tijmen']));
+ const champ=foods.find(f=>f.name==='champignon');champ.ingredients='paddenstoelen, champignonsaus';assert(matchesDislike('met champignonsaus',foods,['Tijmen']));
  // Existing storage and partner projection preserve preferences for the new ingredient category.
  const d={...fixture,foods};const p=pack(d,'Irma');const u=unpack({role:'Irma',...p,partner:{preferences:{[champ.id]:'Niet mijn smaak'}}});assert(!canSuggest(u.foods[0],u.foods,['Irma','Tijmen']));assert.equal(u.foods.find(f=>f.id===champ.id).preferences.Tijmen,'Niet mijn smaak');
  // No plan or registration is removed by a preference.
@@ -37,4 +37,17 @@ test('recipes create reusable individually rateable ingredients and respect both
  const recipe={id:'r',cat:'Avondeten',...fields};const other={id:'r2',cat:'Avondeten',...recipeFields('Rijst','courgette, wortel')};const foods=ensureIngredients([recipe,other]);assert.equal(foods.filter(f=>f.name==='courgette').length,1);const courgette=ingredientRecord(foods,'courgette');courgette.preferences={Irma:'Lekker',Tijmen:'Niet mijn smaak'};
  assert(canSuggest(recipe,foods,['Irma']));assert(!canSuggest(recipe,foods,['Irma','Tijmen']));assert(!canSuggest(other,foods,['Tijmen']));assert.equal(ensureIngredients(foods).length,foods.length);
  const d=unpack({role:'Irma',...pack({...fixture,foods},'Irma'),partner:{preferences:{[courgette.id]:'Niet mijn smaak'}}});assert.equal(ingredientRecord(d.foods,'Courgette').preferences.Tijmen,'Niet mijn smaak');assert.equal(d.foods.find(f=>f.id==='r').recipeBase,'Pasta');assert(!canSuggest(d.foods.find(f=>f.id==='r'),d.foods,['Irma','Tijmen']));
+});
+
+test('Dutch singular and plural ingredients share one visible identity and both user ratings',()=>{
+ const {ingredientKey,ingredientRecord,duplicateIngredient,tastePreference,setTaste,tasteConflict,ensureIngredients,components}=globalThis.EetModel;
+ const one={id:'one',name:'tomaat',cat:'Ingrediënt',preferences:{Irma:'Nog niet beoordeeld',Tijmen:'Favoriet'},personalNotes:{Tijmen:'eigen notitie'}};
+ const many={id:'many',name:'tomaten',cat:'Ingrediënt',preferences:{Irma:'Niet mijn smaak',Tijmen:'Lekker'},personalNotes:{Irma:'oude notitie'}};
+ const soup={id:'s',name:'Soep',cat:'Lunch',ingredients:'tomaten, ui, tomaat, uien'};
+ const sauce={id:'a',name:'Tomatensaus',cat:'Avondeten',ingredients:'tomatensaus'};
+ const foods=ensureIngredients([one,many,soup,sauce]);assert.equal(ingredientKey('Tomaten'),'tomaat');assert.equal(ingredientRecord(foods,'TOMATEN').id,'one');assert(duplicateIngredient(foods,many));assert(!duplicateIngredient(foods,one));assert.deepEqual(components(soup),['tomaat','ui']);
+ assert.equal(tastePreference(foods,one,'Irma'),'Niet mijn smaak');assert(tasteConflict(foods,one,'Tijmen'));assert.equal(tastePreference(foods,one,'Tijmen'),'Nog niet beoordeeld');assert(!canSuggest(soup,foods,['Irma']));assert(canSuggest(sauce,foods,['Irma']));assert(matchesDislike('tomaten toevoegen',foods,['Irma']));
+ setTaste(foods,one,'Irma','Lekker');assert.equal(many.preferences.Irma,'Lekker');assert.equal(many.preferences.Tijmen,'Lekker');assert.equal(one.preferences.Tijmen,'Favoriet');assert.equal(many.personalNotes.Irma,'oude notitie');assert(canSuggest(soup,foods,['Irma']));
+ const d=unpack({role:'Irma',...pack({...fixture,foods},'Irma'),partner:{preferences:{one:'Favoriet',many:'Lekker'}}});assert.equal(ingredientRecord(d.foods,'tomaten').id,'one');assert(d.foods.some(x=>x.id==='many'));assert.equal(d.foods.find(x=>x.id==='many').personalNotes.Irma,'oude notitie');assert(tasteConflict(d.foods,d.foods.find(x=>x.id==='one'),'Tijmen'));
+ assert.equal(ensureIngredients([{id:'r',name:'gerecht',cat:'Lunch',ingredients:'aardappels, aardappelen, aardappel, eieren, ei'}]).filter(f=>f.cat==='Ingrediënt').length,2);
 });
